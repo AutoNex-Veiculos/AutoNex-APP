@@ -16,7 +16,7 @@ import { PROPOSAL_STATUS_LABELS, PROPOSAL_STATUS_TONES } from '@/constants/sales
 import { useCan } from '@/hooks/useCan';
 import { salesService } from '@/services/sales.service';
 import { getErrorMessage, USE_MOCK } from '@/services/api';
-import { formatCurrency, formatDate } from '@/utils/format';
+import { formatCurrency, formatCurrencyExact, formatDate } from '@/utils/format';
 import { colors, radius, spacing } from '@/constants/theme';
 
 type Tab = 'proposals' | 'sales';
@@ -25,6 +25,7 @@ const OPEN = ['DRAFT', 'PENDING_APPROVAL', 'SENT', 'ACCEPTED'];
 export default function SalesScreen() {
   const router = useRouter();
   const canSeeCommission = useCan('sales:approve');
+  const canSeeProfit = useCan('vehicles:costs');
   const [tab, setTab] = useState<Tab>('proposals');
   const proposals = useQuery({ queryKey: ['proposals'], queryFn: salesService.listProposals });
   const sales = useQuery({ queryKey: ['sales'], queryFn: salesService.listSales });
@@ -60,8 +61,9 @@ export default function SalesScreen() {
         value={tab}
         onChange={(v) => setTab(v as Tab)}
       />
-      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados simulados em memória.</Txt> : null}
-      {proposals.isError ? <FormError message={getErrorMessage(proposals.error)} /> : null}
+      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados salvos localmente neste dispositivo.</Txt> : null}
+      {tab === 'proposals' && proposals.isError ? <FormError message={getErrorMessage(proposals.error)} /> : null}
+      {tab === 'sales' && sales.isError ? <FormError message={getErrorMessage(sales.error)} /> : null}
 
       {tab === 'proposals' ? (
         <View style={styles.list}>
@@ -99,19 +101,38 @@ export default function SalesScreen() {
         <View style={styles.list}>
           {sales.isLoading ? <Txt variant="small">Carregando vendas…</Txt> : null}
           {sales.isSuccess && sales.data.length === 0 ? <EmptyState title="Nenhuma venda fechada" message="As vendas aparecem aqui quando uma proposta aceita é fechada." /> : null}
-          {sales.data?.map((s) => (
-            <Card key={s.id}>
-              <View style={styles.saleTop}>
-                <Txt variant="heading">{s.customerName}</Txt>
-                <Txt variant="heading" color={colors.accent}>{formatCurrency(s.saleValue)}</Txt>
-              </View>
-              <Txt variant="small">{s.vehicleLabel}</Txt>
-              <Txt variant="caption">
-                {s.sellerName}, fechada em {formatDate(s.closedAt)}
-                {canSeeCommission ? `. Comissão de ${(s.commissionRate * 100).toFixed(0)}%: ${formatCurrency(s.commission)}` : ''}
-              </Txt>
-            </Card>
-          ))}
+          {sales.data?.map((s) => {
+            const plan = s.paymentPlan;
+            const remainingBalance = plan
+              ? s.saleValue - plan.downPayment - (plan.tradeInCredit ?? 0)
+              : 0;
+            const installmentCount = remainingBalance > 0 ? plan?.installments ?? 0 : 0;
+            return (
+              <Card key={s.id}>
+                <View style={styles.saleTop}>
+                  <Txt variant="heading">{s.customerName}</Txt>
+                  <Txt variant="heading" color={colors.accent}>{formatCurrency(s.saleValue)}</Txt>
+                </View>
+                <Txt variant="small">{s.vehicleLabel}</Txt>
+                <Txt variant="caption">
+                  {s.sellerName}, fechada em {formatDate(s.closedAt)}
+                  {canSeeCommission ? `. Comissão de ${(s.commissionRate * 100).toFixed(0)}%: ${formatCurrency(s.commission)}` : ''}
+                </Txt>
+                <Txt variant="caption">
+                  {s.paymentCondition ?? 'Condição de pagamento não detalhada'}
+                  {plan
+                    ? ` • Entrada ${formatCurrencyExact(plan.downPayment)}${(plan.tradeInCredit ?? 0) > 0 ? ` • Troca ${formatCurrencyExact(plan.tradeInCredit ?? 0)}` : ''} • ${installmentCount} parcela(s)`
+                    : ''}
+                </Txt>
+                {canSeeProfit && s.estimatedProfit !== undefined ? (
+                  <Txt variant="caption">
+                    Resultado após custos e comissão: {formatCurrencyExact(s.estimatedProfit)}
+                    {s.marginPercent !== undefined ? ` (${s.marginPercent.toFixed(1).replace('.', ',')}%)` : ''}
+                  </Txt>
+                ) : null}
+              </Card>
+            );
+          })}
         </View>
       )}
     </Screen>

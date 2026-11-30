@@ -82,7 +82,7 @@ export default function CrmScreen() {
         onChange={(v) => setView(v as View_)}
       />
 
-      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados simulados em memória.</Txt> : null}
+      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados salvos localmente neste dispositivo.</Txt> : null}
       <FormError message={actionError} />
       {leadsQuery.isLoading ? <Txt variant="small">Carregando…</Txt> : null}
       {leadsQuery.isError ? <FormError message={getErrorMessage(leadsQuery.error)} /> : null}

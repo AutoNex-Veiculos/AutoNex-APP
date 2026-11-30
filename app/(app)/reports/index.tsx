@@ -8,11 +8,13 @@ import { Txt } from '@/components/ui/Txt';
 import { BarRow } from '@/components/ui/BarRow';
 import { FormError } from '@/components/ui/FormError';
 import { useCan } from '@/hooks/useCan';
+import { STAGES, STAGE_LABELS } from '@/constants/crm';
+import { crmService } from '@/services/crm.service';
 import { salesService } from '@/services/sales.service';
 import { vehicleService } from '@/services/vehicle.service';
 import { financeService } from '@/services/finance.service';
 import { getErrorMessage, USE_MOCK } from '@/services/api';
-import { formatCurrency } from '@/utils/format';
+import { formatCurrency, formatCurrencyExact } from '@/utils/format';
 import { STOCK_VALUE_STATUSES } from '@/constants/vehicle';
 import { spacing } from '@/constants/theme';
 
@@ -29,10 +31,13 @@ function lastMonths(n: number): string[] {
 }
 
 export default function ReportsScreen() {
+  const canLeads = useCan('customers');
   const canSales = useCan('sales');
+  const canViewProfit = useCan('vehicles:costs');
   const canVehicles = useCan('vehicles');
   const canFinance = useCan('finance');
 
+  const leads = useQuery({ queryKey: ['leads'], queryFn: crmService.listLeads, enabled: canLeads });
   const sales = useQuery({ queryKey: ['sales'], queryFn: salesService.listSales, enabled: canSales });
   const vehicles = useQuery({ queryKey: ['vehicles'], queryFn: vehicleService.list, enabled: canVehicles });
   const entries = useQuery({ queryKey: ['entries'], queryFn: financeService.list, enabled: canFinance });
@@ -45,6 +50,37 @@ export default function ReportsScreen() {
     }
     return [...map.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total);
   }, [sales.data]);
+
+  const profitability = useMemo(() => {
+    const map = new Map<string, { count: number; profit: number }>();
+    for (const sale of sales.data ?? []) {
+      if (sale.estimatedProfit === undefined) continue;
+      const current = map.get(sale.sellerName) ?? { count: 0, profit: 0 };
+      map.set(sale.sellerName, {
+        count: current.count + 1,
+        profit: current.profit + sale.estimatedProfit,
+      });
+    }
+    return [...map.entries()]
+      .map(([name, values]) => ({ name, ...values }))
+      .sort((a, b) => b.profit - a.profit);
+  }, [sales.data]);
+
+  const leadFunnel = useMemo(() => {
+    const allLeads = leads.data ?? [];
+    const total = allLeads.length;
+    const won = allLeads.filter((lead) => lead.stage === 'WON').length;
+    const decided = allLeads.filter((lead) => lead.stage === 'WON' || lead.stage === 'LOST').length;
+    return {
+      total,
+      open: allLeads.filter((lead) => lead.stage !== 'WON' && lead.stage !== 'LOST').length,
+      conversion: decided > 0 ? (won / decided) * 100 : null,
+      stages: STAGES.map((stage) => ({
+        stage,
+        count: allLeads.filter((lead) => lead.stage === stage).length,
+      })),
+    };
+  }, [leads.data]);
 
   const aging = useMemo(() => {
     const buckets = [
@@ -75,15 +111,42 @@ export default function ReportsScreen() {
   }, [entries.data]);
 
   const maxSeller = Math.max(1, ...bySeller.map((s) => s.total));
+  const maxProfit = Math.max(1, ...profitability.map((s) => Math.abs(s.profit)));
+  const maxLeadStage = Math.max(1, ...leadFunnel.stages.map((stage) => stage.count));
   const maxAging = Math.max(1, ...aging.map((b) => b.value));
   const maxMonth = Math.max(1, ...monthly.flatMap((m) => [m.received, m.paid, m.toReceive, m.toPay]));
-  const error = sales.error ?? vehicles.error ?? entries.error;
+  const error = leads.error ?? sales.error ?? vehicles.error ?? entries.error;
 
   return (
     <Screen maxWidth={1000}>
       <PageHeader title="Relatórios" subtitle="Indicadores calculados a partir dos dados que você pode ver." />
-      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados simulados em memória.</Txt> : null}
+      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados salvos localmente neste dispositivo.</Txt> : null}
       {error ? <FormError message={getErrorMessage(error)} /> : null}
+
+      {canLeads ? (
+        <Card>
+          <Txt variant="heading">Funil de oportunidades</Txt>
+          <Txt variant="caption">Acompanhe o volume por etapa e a conversão entre oportunidades concluídas.</Txt>
+          {leads.isLoading ? <Txt variant="small">Carregando oportunidades…</Txt> : null}
+          {leads.isSuccess && leadFunnel.total === 0 ? <Txt variant="small">Nenhuma oportunidade cadastrada.</Txt> : null}
+          {leads.isSuccess && leadFunnel.total > 0 ? (
+            <View style={styles.bars}>
+              <Txt variant="label">
+                {leadFunnel.open} em aberto • {leadFunnel.conversion === null ? 'Conversão ainda indisponível' : `${leadFunnel.conversion.toFixed(1).replace('.', ',')}% das oportunidades concluídas viraram vendas`}
+              </Txt>
+              {leadFunnel.stages.map(({ stage, count }) => (
+                <BarRow
+                  key={stage}
+                  label={STAGE_LABELS[stage]}
+                  valueLabel={String(count)}
+                  ratio={count / maxLeadStage}
+                  tone={stage === 'WON' ? 'accent' : stage === 'LOST' ? 'danger' : 'ink'}
+                />
+              ))}
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
 
       {canSales ? (
         <Card>
@@ -95,6 +158,31 @@ export default function ReportsScreen() {
               <BarRow key={s.name} label={s.name} valueLabel={`${s.count} ${s.count === 1 ? 'venda' : 'vendas'}, ${formatCurrency(s.total)}`} ratio={s.total / maxSeller} />
             ))}
           </View>
+        </Card>
+      ) : null}
+
+      {canSales && canViewProfit ? (
+        <Card>
+          <Txt variant="heading">Rentabilidade estimada</Txt>
+          <Txt variant="caption">Venda menos custo de aquisição, preparação e comissão. Não inclui despesas fixas nem impostos.</Txt>
+          {profitability.length === 0 ? (
+            <Txt variant="small">Ainda não há vendas fechadas com custos de estoque registrados.</Txt>
+          ) : (
+            <View style={styles.bars}>
+              <Txt variant="label">
+                Resultado total: {formatCurrencyExact(profitability.reduce((sum, sale) => sum + sale.profit, 0))}
+              </Txt>
+              {profitability.map((sale) => (
+                <BarRow
+                  key={sale.name}
+                  label={sale.name}
+                  valueLabel={`${sale.count} ${sale.count === 1 ? 'venda' : 'vendas'}, ${formatCurrencyExact(sale.profit)}`}
+                  ratio={Math.abs(sale.profit) / maxProfit}
+                  tone={sale.profit < 0 ? 'danger' : 'accent'}
+                />
+              ))}
+            </View>
+          )}
         </Card>
       ) : null}
 

@@ -15,7 +15,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { STATUS_LABELS, STATUS_TONES } from '@/constants/finance';
 import { financeService } from '@/services/finance.service';
 import { getErrorMessage, USE_MOCK } from '@/services/api';
-import { formatCurrency, formatDate, todayIso } from '@/utils/format';
+import { formatCurrency, formatCurrencyExact, formatDate, todayIso } from '@/utils/format';
 import { colors, spacing } from '@/constants/theme';
 import type { EntryStatus, EntryType } from '@/types/finance';
 
@@ -81,7 +81,7 @@ export default function FinanceScreen() {
         />
       </View>
 
-      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados simulados em memória.</Txt> : null}
+      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados salvos localmente neste dispositivo.</Txt> : null}
       <FormError message={error} />
       {query.isLoading ? <Txt variant="small">Carregando lançamentos…</Txt> : null}
       {query.isError ? <FormError message={getErrorMessage(query.error)} /> : null}
@@ -104,7 +104,7 @@ export default function FinanceScreen() {
                 <View style={styles.side}>
                   <Txt variant="heading" color={e.type === 'RECEIVABLE' ? colors.accent : colors.ink}>
                     {e.type === 'PAYABLE' ? '- ' : '+ '}
-                    {formatCurrency(e.amount)}
+                    {formatCurrencyExact(e.amount)}
                   </Txt>
                   <View style={styles.badges}>
                     <Badge label={e.type === 'RECEIVABLE' ? 'A receber' : 'A pagar'} />

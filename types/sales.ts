@@ -16,6 +16,7 @@ export interface ProposalEvent {
 
 export interface Proposal {
   id: string;
+  leadId?: string;
   customerId: string;
   customerName: string;
   vehicleId: string;
@@ -35,6 +36,7 @@ export interface Proposal {
 }
 
 export interface ProposalPayload {
+  leadId?: string;
   customerId: string;
   vehicleId: string;
   offeredValue: number;
@@ -42,6 +44,13 @@ export interface ProposalPayload {
   tradeIn?: string;
   validUntil: string;
   notes?: string;
+}
+
+export interface SalePaymentPlan {
+  downPayment: number;
+  tradeInCredit: number;
+  installments: number;
+  firstDueDate: string;
 }
 
 export interface Sale {
@@ -55,4 +64,10 @@ export interface Sale {
   commissionRate: number;
   commission: number;
   closedAt: string;
+  paymentCondition?: string;
+  paymentPlan?: SalePaymentPlan;
+  acquisitionCostSnapshot?: number;
+  extraCostsSnapshot?: number;
+  estimatedProfit?: number;
+  marginPercent?: number;
 }

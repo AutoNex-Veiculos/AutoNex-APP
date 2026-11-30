@@ -92,12 +92,12 @@ export default function LeadDetailScreen() {
           <Card>
             <Txt variant="heading">Interesse</Txt>
             <Txt variant="body">{lead.vehicleLabel ?? 'Nenhum veículo definido.'}</Txt>
-            {canSell && lead.stage !== 'LOST' ? (
+            {canSell && lead.stage !== 'LOST' && lead.stage !== 'WON' ? (
               <Button
                 label="Criar proposta"
                 icon="pricetag-outline"
                 size="sm"
-                onPress={() => router.navigate({ pathname: '/sales/new', params: { customerId: lead.customer.id, vehicleId: lead.vehicleId ?? '' } })}
+                onPress={() => router.navigate({ pathname: '/sales/new', params: { leadId: lead.id, customerId: lead.customer.id, vehicleId: lead.vehicleId ?? '' } })}
                 style={styles.start}
               />
             ) : null}

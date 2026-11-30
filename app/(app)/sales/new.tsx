@@ -24,7 +24,7 @@ import { colors, spacing } from '@/constants/theme';
 export default function NewProposalScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ customerId?: string; vehicleId?: string }>();
+  const params = useLocalSearchParams<{ leadId?: string; customerId?: string; vehicleId?: string }>();
   const [formError, setFormError] = useState<string | null>(null);
 
   const customers = useQuery({ queryKey: ['customers'], queryFn: crmService.listCustomers });
@@ -59,6 +59,7 @@ export default function NewProposalScreen() {
     setFormError(null);
     try {
       const created = await create.mutateAsync({
+        leadId: params.leadId,
         customerId: values.customerId,
         vehicleId: values.vehicleId,
         offeredValue: parseNumber(values.offeredValue) ?? 0,
@@ -67,7 +68,15 @@ export default function NewProposalScreen() {
         validUntil: values.validUntil,
         notes: values.notes || undefined,
       });
-      await queryClient.invalidateQueries({ queryKey: ['proposals'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['proposals'] }),
+        ...(params.leadId
+          ? [
+              queryClient.invalidateQueries({ queryKey: ['lead', params.leadId] }),
+              queryClient.invalidateQueries({ queryKey: ['leads'] }),
+            ]
+          : []),
+      ]);
       router.navigate({ pathname: '/sales/[id]', params: { id: created.id } });
     } catch (error) {
       setFormError(getErrorMessage(error));
@@ -81,6 +90,20 @@ export default function NewProposalScreen() {
         <PageHeader title="Nova proposta" subtitle="Descontos acima do limite precisam de aprovação de um gerente." />
       </View>
       <FormError message={formError} />
+      {customers.isLoading ? <Txt variant="small">Carregando clientes…</Txt> : null}
+      {customers.isError ? (
+        <View style={styles.loadError}>
+          <FormError message={getErrorMessage(customers.error)} />
+          <Button label="Tentar carregar clientes" size="sm" variant="secondary" onPress={() => void customers.refetch()} />
+        </View>
+      ) : null}
+      {vehicles.isLoading ? <Txt variant="small">Carregando estoque…</Txt> : null}
+      {vehicles.isError ? (
+        <View style={styles.loadError}>
+          <FormError message={getErrorMessage(vehicles.error)} />
+          <Button label="Tentar carregar estoque" size="sm" variant="secondary" onPress={() => void vehicles.refetch()} />
+        </View>
+      ) : null}
 
       <Card>
         <Txt variant="heading">Cliente e veículo</Txt>
@@ -111,5 +134,6 @@ export default function NewProposalScreen() {
 
 const styles = StyleSheet.create({
   header: { gap: spacing.sm },
+  loadError: { gap: spacing.sm },
   multiline: { minHeight: 80, paddingTop: 12, textAlignVertical: 'top' },
 });

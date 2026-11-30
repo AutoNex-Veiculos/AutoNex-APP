@@ -32,6 +32,10 @@ Autenticação: header `Authorization: Bearer <token>` em todas as rotas, exceto
 Em caso de erro, o app mostra o campo `message` do corpo da resposta, se existir.
 Um `401` encerra a sessão no app.
 
+## Modo demonstração
+
+Com `EXPO_PUBLIC_USE_MOCK=true` (padrão), estoque, clientes/leads, propostas/vendas, financeiro, pós-venda, convites da equipe e configurações/anúncios da vitrine são armazenados localmente no dispositivo e sobrevivem ao recarregamento do app. Usuários e empresas registrados no modo mock permanecem apenas em memória. Os dados não são sincronizados entre dispositivos nem enviados à API; use o modo mock apenas para demonstração.
+
 ## Veículos (estoque)
 
 | Método | Rota | Corpo | Resposta |
@@ -72,17 +76,20 @@ Um `401` encerra a sessão no app.
 |---|---|---|---|
 | GET | `/proposals` | — | `Proposal[]` |
 | GET | `/proposals/{id}` | — | `Proposal` |
-| POST | `/proposals` | `{ customerId, vehicleId, offeredValue, paymentCondition, tradeIn?, validUntil, notes? }` | `Proposal` |
-| POST | `/proposals/{id}/actions/{action}` | — | `Proposal` |
+| POST | `/proposals` | `{ customerId, vehicleId, offeredValue, paymentCondition, tradeIn?, validUntil, notes?, leadId? }` | `Proposal` |
+| POST | `/proposals/{id}/actions/{action}` | `SalePaymentPlan` quando `action=close`; vazio nas demais ações | `Proposal` |
 | GET | `/sales` | — | `Sale[]` |
 
 - `action`: `approve`, `send`, `accept`, `reject`, `cancel`, `close`.
 - `status`: `DRAFT`, `PENDING_APPROVAL`, `SENT`, `ACCEPTED`, `REJECTED`, `CONVERTED`, `CANCELED`.
 - Desconto acima de 5% sobre o preço de tabela cria a proposta como `PENDING_APPROVAL`; só gerente ou proprietário executa `approve`.
 - `accept` reserva o veículo (`RESERVED`). `cancel` de uma proposta aceita libera a reserva.
-- `close` deve ser **uma única operação transacional e idempotente**: marca o veículo como `SOLD`, grava a `Sale` (com a taxa de comissão vigente), cria o lançamento a receber (com `saleId`) e o atendimento de entrega no pós-venda. Repetir a chamada não pode duplicar nada.
-- `Proposal`: `{ id, customerId, customerName, vehicleId, vehicleLabel, sellerName, listedPrice, offeredValue, paymentCondition, tradeIn?, validUntil, notes?, status, requiresApproval, history[], createdAt, saleId? }`
-- `Sale`: `{ id, proposalId, customerName, vehicleId, vehicleLabel, sellerName, saleValue, commissionRate, commission, closedAt }`
+- `close` recebe `{ downPayment, tradeInCredit, installments, firstDueDate }`; `downPayment` é a entrada em dinheiro, `tradeInCredit` é o crédito do veículo informado na troca (zero quando não houver troca e positivo quando houver), `installments` é a quantidade de parcelas do saldo (1 a 60) e `firstDueDate` é a primeira data de vencimento (`AAAA-MM-DD`).
+- `close` deve ser **uma única operação transacional e idempotente**: valida que entrada e crédito da troca não excedem o valor da venda, marca o veículo vendido, grava a `Sale` com a condição comercial e o plano, cria recebíveis pendentes para entrada em dinheiro (com vencimento no fechamento) e parcelas mensais (com `saleId`) e abre o atendimento de entrega. O crédito da troca reduz o saldo, mas o veículo recebido deve ser cadastrado separadamente no estoque. As parcelas representam somente o saldo informado, sem cálculo de juros, e devem somar exatamente esse saldo, com diferenças de centavos distribuídas no início do plano. Se houver `leadId`, atualiza o lead para `WON` na mesma transação. Repetir a chamada não pode duplicar nada.
+- A `Sale` registra um snapshot dos custos no fechamento. `acquisitionCostSnapshot`, `extraCostsSnapshot`, `estimatedProfit` e `marginPercent` são campos financeiros e só podem ser retornados a quem tem permissão `vehicles:costs`. O resultado estimado é venda menos aquisição, custos extras e comissão; não inclui impostos ou despesas fixas.
+- Ao criar proposta com `leadId`, ele deve pertencer ao `customerId` informado e não pode estar em etapa final (`WON` ou `LOST`). A API deve mover o lead para `PROPOSAL` se ainda estiver em uma etapa anterior, preservando `NEGOTIATION` se já estiver nessa etapa.
+- `Proposal`: `{ id, leadId?, customerId, customerName, vehicleId, vehicleLabel, sellerName, listedPrice, offeredValue, paymentCondition, tradeIn?, validUntil, notes?, status, requiresApproval, history[], createdAt, saleId? }`
+- `Sale`: `{ id, proposalId, customerName, vehicleId, vehicleLabel, sellerName, saleValue, commissionRate, commission, closedAt, paymentCondition?, paymentPlan?: { downPayment, tradeInCredit, installments, firstDueDate }, acquisitionCostSnapshot?, extraCostsSnapshot?, estimatedProfit?, marginPercent? }`
 
 ## Financeiro
 
