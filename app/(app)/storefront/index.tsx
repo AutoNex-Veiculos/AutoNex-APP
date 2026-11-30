@@ -78,7 +78,7 @@ export default function StorefrontScreen() {
           ) : undefined
         }
       />
-      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados simulados em memória.</Txt> : null}
+      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados salvos localmente neste dispositivo.</Txt> : null}
       <FormError message={error} />
       {settings.isError ? <FormError message={getErrorMessage(settings.error)} /> : null}
 

@@ -46,7 +46,7 @@ export default function AfterSalesScreen() {
         value={status}
         onChange={(v) => setStatus(v as 'ALL' | CaseStatus)}
       />
-      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados simulados em memória.</Txt> : null}
+      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados salvos localmente neste dispositivo.</Txt> : null}
       {query.isLoading ? <Txt variant="small">Carregando atendimentos…</Txt> : null}
       {query.isError ? <FormError message={getErrorMessage(query.error)} /> : null}
       {query.isSuccess && filtered.length === 0 ? <EmptyState title="Nenhum atendimento" message="As entregas aparecem aqui quando uma venda é fechada." /> : null}

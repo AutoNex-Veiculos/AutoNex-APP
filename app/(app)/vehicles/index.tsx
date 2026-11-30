@@ -84,7 +84,7 @@ export default function VehiclesScreen() {
         <ChipGroup label="Status" options={options} value={status} onChange={setStatus} />
       </View>
 
-      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados simulados em memória.</Txt> : null}
+      {USE_MOCK ? <Txt variant="caption">Modo demonstração: dados salvos localmente neste dispositivo.</Txt> : null}
       {query.isLoading ? <Txt variant="small">Carregando estoque…</Txt> : null}
       {query.isError ? (
         <View style={styles.errorBox}>

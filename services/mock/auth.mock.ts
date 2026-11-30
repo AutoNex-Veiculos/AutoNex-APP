@@ -1,6 +1,6 @@
-// DADOS SIMULADOS: usados apenas com EXPO_PUBLIC_USE_MOCK=true.
-// Ficam em memória e são perdidos ao recarregar o app.
+// DADOS SIMULADOS: usuários e empresas ficam em memória; convites são persistidos localmente.
 import { storage, TOKEN_KEY } from '@/storage';
+import { createPersistentList } from '@/services/mock/persistence';
 import { can } from '@/utils/permissions';
 import type { Company, Invitation, Session, User } from '@/types/auth';
 import type { LoginInput, RegisterInput } from '@/utils/schemas/auth';
@@ -32,9 +32,28 @@ const users: DbUser[] = [
   { id: 'u9', name: 'Diego Nunes', email: 'diego@motosecia.dev', password: DEV_PASSWORD, role: 'OWNER', companyId: 'c3' },
 ];
 
-const invitations: DbInvitation[] = [];
+const invitationStore = createPersistentList<DbInvitation>('invitations', []);
+const invitations = invitationStore.data;
 let sequence = 100;
 const nextId = (prefix: string) => `${prefix}${++sequence}`;
+const nextInvitationId = () => {
+  let id = '';
+  do {
+    id = `i${++sequence}`;
+  } while (invitations.some((invitation) => invitation.id === id));
+  return id;
+};
+
+function expireInvitations(now: number): boolean {
+  let changed = false;
+  for (const invitation of invitations) {
+    if (invitation.status === 'PENDING' && new Date(invitation.expiresAt).getTime() < now) {
+      invitation.status = 'EXPIRED';
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 function toSession(user: DbUser): Session {
   const { password: _password, ...publicUser } = user;
@@ -89,24 +108,23 @@ export async function me(): Promise<Pick<Session, 'user' | 'company'>> {
 
 export async function listInvitations(): Promise<Invitation[]> {
   await wait(250);
+  await invitationStore.load();
   const user = await currentUser();
-  const now = Date.now();
+  if (expireInvitations(Date.now())) await invitationStore.save();
   return invitations
     .filter((i) => i.companyId === user.companyId)
     .map(({ companyId: _companyId, ...invitation }) => ({
       ...invitation,
-      status:
-        invitation.status === 'PENDING' && new Date(invitation.expiresAt).getTime() < now
-          ? 'EXPIRED'
-          : invitation.status,
     }))
     .reverse();
 }
 
 export async function createInvitation(input: InviteInput): Promise<Invitation> {
   await wait();
+  await invitationStore.load();
   const user = await currentUser();
   if (!can(user.role, 'team')) throw new Error('Você não tem permissão para convidar funcionários.');
+  if (expireInvitations(Date.now())) await invitationStore.save();
   const duplicated = invitations.some(
     (i) =>
       i.companyId === user.companyId &&
@@ -115,7 +133,7 @@ export async function createInvitation(input: InviteInput): Promise<Invitation> 
   );
   if (duplicated) throw new Error('Já existe um convite pendente para este e-mail.');
   const invitation: DbInvitation = {
-    id: nextId('i'),
+    id: nextInvitationId(),
     email: input.email,
     role: input.role,
     status: 'PENDING',
@@ -123,16 +141,19 @@ export async function createInvitation(input: InviteInput): Promise<Invitation> 
     companyId: user.companyId ?? '',
   };
   invitations.push(invitation);
+  await invitationStore.save();
   const { companyId: _companyId, ...result } = invitation;
   return result;
 }
 
 export async function cancelInvitation(id: string): Promise<void> {
   await wait(250);
+  await invitationStore.load();
   const user = await currentUser();
   const invitation = invitations.find((i) => i.id === id && i.companyId === user.companyId);
   if (!invitation) throw new Error('Convite não encontrado.');
   invitation.status = 'CANCELED';
+  await invitationStore.save();
 }
 
 export function allCompanies(): Company[] {
